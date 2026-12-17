@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BandFinder — Trouve des musiciens près de chez toi</title>
+<meta name="description" content="Prototype visuel : trouve des musiciens dans un rayon donné, par ville ou code postal.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{
+    --bg:#101014; --panel:#17171f; --panel2:#1f1f2a; --line:#2b2b3a;
+    --text:#f2f1ea; --muted:#a7a5b8; --accent:#ffb340; --accent2:#ff5c7a;
+    --ok:#3ddc97; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:14px;padding:12px 18px;
+    background:linear-gradient(90deg,#17171f,#1d1626);border-bottom:1px solid var(--line)}
+  .logo{font-size:26px}
+  h1{font-size:22px;margin:0;letter-spacing:.3px}
+  h1 .finder{color:var(--accent)}
+  .tagline{color:var(--muted);font-size:13px;margin-top:2px}
+  .proto{margin-left:auto;background:#2a2113;color:var(--accent);border:1px solid #57451d;
+    padding:4px 10px;border-radius:999px;font-size:12px;white-space:nowrap}
+  main{display:grid;grid-template-columns:380px 1fr;height:calc(100% - 65px)}
+  aside{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:16px}
+  #map{height:100%;width:100%;background:#0b0b10}
+  .field{margin-bottom:14px}
+  label{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08em;
+    color:var(--muted);margin-bottom:6px}
+  input[type=text],select,textarea{width:100%;background:var(--panel2);color:var(--text);
+    border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:15px}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .row{display:flex;gap:8px}
+  .row>*{flex:1}
+  button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;font-size:15px;font-weight:600}
+  .btn-accent{background:var(--accent);color:#1a1206}
+  .btn-ghost{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+  button:active{transform:translateY(1px)}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .radius-val{font-weight:700;color:var(--accent)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{background:var(--panel2);border:1px solid var(--line);color:var(--muted);
+    padding:6px 11px;border-radius:999px;font-size:13px;cursor:pointer;user-select:none}
+  .chip.on{background:var(--accent);border-color:var(--accent);color:#1a1206;font-weight:700}
+  .count{color:var(--muted);font-size:13px;margin:16px 0 8px}
+  .count b{color:var(--text)}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);
+    padding:12px 14px;margin-bottom:10px;cursor:pointer;transition:border-color .15s}
+  .card:hover,.card.sel{border-color:var(--accent)}
+  .card-top{display:flex;align-items:center;gap:10px}
+  .avatar{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+    font-size:20px;background:#26263a;flex:none}
+  .name{font-weight:700}
+  .meta{color:var(--muted);font-size:13px}
+  .dist{margin-left:auto;text-align:right;flex:none}
+  .dist b{color:var(--ok);font-size:16px}
+  .dist span{display:block;color:var(--muted);font-size:11px}
+  .tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+  .tag{background:#26263a;color:#cfcde0;border-radius:999px;padding:3px 9px;font-size:12px}
+  .tag.goal{background:#123528;color:var(--ok)}
+  .empty{color:var(--muted);text-align:center;padding:26px 10px;line-height:1.5}
+  .leaflet-popup-content-wrapper{background:var(--panel2);color:var(--text);border-radius:12px}
+  .leaflet-popup-tip{background:var(--panel2)}
+  .leaflet-popup-content{margin:12px 14px;font-size:14px;line-height:1.45}
+  .pin{background:var(--accent);color:#1a1206;border:2px solid #fff3;border-radius:50%;
+    width:34px;height:34px;display:grid;place-items:center;font-size:17px;
+    box-shadow:0 2px 8px #000a}
+  .pin.me{background:var(--accent2);color:#fff}
+  dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);
+    border-radius:16px;max-width:460px;width:calc(100% - 32px);padding:20px}
+  dialog::backdrop{background:#000a}
+  dialog h2{margin:0 0 4px}
+  .hint{color:var(--muted);font-size:12.5px;line-height:1.45}
+  .toggle{display:none}
+  @media (max-width:820px){
+    main{grid-template-columns:1fr;height:calc(100% - 65px)}
+    aside{border-right:0;order:2;display:none}
+    #mapwrap{order:1;min-height:0}
+    body.show-list aside{display:block}
+    body.show-list #mapwrap{display:none}
+    .toggle{display:flex;gap:8px;padding:10px 16px;background:var(--panel);
+      border-bottom:1px solid var(--line)}
+    .toggle button{flex:1}
+    main{height:calc(100% - 65px - 61px)}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">🎸</div>
+  <div>
+    <h1>Band<span class="finder">Finder</span></h1>
+    <div class="tagline">Trouve des musiciens près de chez toi</div>
+  </div>
+  <div class="proto">Prototype — profils fictifs</div>
+</header>
+
+<div class="toggle">
+  <button class="btn-accent" id="tabMap" type="button">🗺️ Carte</button>
+  <button class="btn-ghost" id="tabList" type="button">🎵 Musiciens</button>
+</div>
+
+<main>
+  <aside>
+    <form id="searchForm">
+      <div class="field">
+        <label for="place">Ville ou code postal</label>
+        <div class="row">
+          <input type="text" id="place" placeholder="Ex. Saint-Jean-sur-Richelieu ou J3B" autocomplete="off">
+          <button class="btn-accent" type="submit" style="flex:0 0 auto">Chercher</button>
+        </div>
+        <div class="hint" id="placeHint">Centre actuel : Saint-Jean-sur-Richelieu (démo). Seule la ville / le secteur postal est affiché, jamais une adresse exacte.</div>
+      </div>
+    </form>
+
+    <div class="field">
+      <label for="radius">Rayon : <span class="radius-val" id="radiusVal">25 km</span></label>
+      <input type="range" id="radius" min="5" max="100" step="5" value="25">
+    </div>
+
+    <div class="field">
+      <label>Instrument recherché</label>
+      <div class="chips" id="instrumentChips"></div>
+    </div>
+
+    <div class="field">
+      <label>Style</label>
+      <div class="chips" id="styleChips"></div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="level">Niveau</label>
+        <select id="level">
+          <option value="">Tous</option>
+          <option>Débutant</option><option>Intermédiaire</option>
+          <option>Avancé</option><option>Pro</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="goal">Objectif</label>
+        <select id="goal">
+          <option value="">Tous</option>
+          <option>Jam occasionnel</option><option>Former un band</option>
+          <option>Rejoindre un band</option><option>Projet studio</option>
+        </select>
+      </div>
+    </div>
+
+    <button class="btn-ghost" id="addBtn" type="button" style="width:100%">➕ Ajouter mon profil (démo locale)</button>
+
+    <p class="count" id="count"></p>
+    <div id="list"></div>
+  </aside>
+
+  <div id="mapwrap"><div id="map" aria-label="Carte des musiciens"></div></div>
+</main>
+
+<dialog id="addDialog">
+  <h2>Ajouter mon profil</h2>
+  <p class="hint">Démo locale : le profil est ajouté à la carte de ton navigateur seulement. Dans la vraie version, il serait enregistré dans une base de données avec un compte.</p>
+  <form id="addForm" method="dialog">
+    <div class="field"><label for="fName">Nom ou pseudo</label>
+      <input type="text" id="fName" required maxlength="40" placeholder="Ex. Alex"></div>
+    <div class="row">
+      <div class="field"><label for="fInstrument">Instrument</label>
+        <select id="fInstrument"></select></div>
+      <div class="field"><label for="fStyle">Style principal</label>
+        <select id="fStyle"></select></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="fCity">Ville</label>
+        <input type="text" id="fCity" required maxlength="60" placeholder="Ex. Chambly"></div>
+      <div class="field"><label for="fPostal">Code postal (3 premiers)</label>
+        <input type="text" id="fPostal" maxlength="3" placeholder="J3L" style="text-transform:uppercase"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="fLevel">Niveau</label>
+        <select id="fLevel"><option>Débutant</option><option selected>Intermédiaire</option>
+          <option>Avancé</option><option>Pro</option></select></div>
+      <div class="field"><label for="fGoal">Objectif</label>
+        <select id="fGoal"><option>Jam occasionnel</option><option>Former un band</option>
+          <option>Rejoindre un band</option><option>Projet studio</option></select></div>
+    </div>
+    <div class="field"><label for="fBio">Bio courte</label>
+      <textarea id="fBio" rows="2" maxlength="180" placeholder="Influences, dispos, ce que tu cherches…"></textarea></div>
+    <div class="row">
+      <button class="btn-ghost" type="button" id="cancelAdd">Annuler</button>
+      <button class="btn-accent" type="submit">Placer mon épingle 📍</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+const INSTRUMENTS = ["Guitare","Basse","Batterie","Voix","Clavier","Violon","Saxophone","Trompette","DJ / Prod"];
+const STYLES = ["Rock","Métal","Jazz","Blues","Country","Pop","Folk","Électro","Covers"];
+const ICONS = {"Guitare":"🎸","Basse":"🎸","Batterie":"🥁","Voix":"🎤","Clavier":"🎹",
+  "Violon":"🎻","Saxophone":"🎷","Trompette":"🎺","DJ / Prod":"🎧"};
+
+// Profils fictifs de démonstration (villes du Haut-Richelieu et de la Rive-Sud).
+let musicians = [
+  {name:"Marc", instrument:"Batterie", styles:["Rock","Covers"], level:"Avancé", goal:"Former un band",
+   city:"Saint-Jean-sur-Richelieu", postal:"J3B", lat:45.307, lng:-73.263,
+   bio:"20 ans derrière les drums, kit acoustique et électronique. Dispo les soirs de semaine."},
+  {name:"Sophie", instrument:"Voix", styles:["Pop","Folk"], level:"Intermédiaire", goal:"Jam occasionnel",
+   city:"Chambly", postal:"J3L", lat:45.447, lng:-73.288,
+   bio:"Chanteuse, harmonies faciles. J'aime autant les covers que les compositions."},
+  {name:"Karim", instrument:"Basse", styles:["Jazz","Blues"], level:"Pro", goal:"Rejoindre un band",
+   city:"Brossard", postal:"J4W", lat:45.458, lng:-73.467,
+   bio:"Bassiste fretless, lecture à vue. Cherche un trio ou quartet actif."},
+  {name:"Élise", instrument:"Violon", styles:["Folk","Country"], level:"Avancé", goal:"Projet studio",
+   city:"Napierville", postal:"J0J", lat:45.188, lng:-73.402,
+   bio:"Violon traditionnel et country. Disponible pour enregistrer des pistes à distance."},
+  {name:"Dave", instrument:"Guitare", styles:["Métal","Rock"], level:"Intermédiaire", goal:"Former un band",
+   city:"La Prairie", postal:"J5R", lat:45.418, lng:-73.498,
+   bio:"Guitariste rythmique, gros son. Influences : Metallica, Pantera, Gojira."},
+  {name:"Nadia", instrument:"Clavier", styles:["Jazz","Pop"], level:"Avancé", goal:"Jam occasionnel",
+   city:"Saint-Bruno-de-Montarville", postal:"J3V", lat:45.533, lng:-73.350,
+   bio:"Piano et synthés, je peux aussi faire les arrangements et les partitions."},
+  {name:"Tom", instrument:"Saxophone", styles:["Jazz","Blues"], level:"Intermédiaire", goal:"Rejoindre un band",
+   city:"Longueuil", postal:"J4K", lat:45.531, lng:-73.518,
+   bio:"Sax ténor, section de cuivres bienvenue. J'ai mon propre transport."},
+  {name:"Julie", instrument:"Guitare", styles:["Folk","Country"], level:"Débutant", goal:"Jam occasionnel",
+   city:"Saint-Alexandre", postal:"J0J", lat:45.258, lng:-73.167,
+   bio:"Guitare acoustique depuis 2 ans, je veux jouer avec du monde sans pression."},
+  {name:"Raph", instrument:"DJ / Prod", styles:["Électro","Pop"], level:"Avancé", goal:"Projet studio",
+   city:"Montréal (Verdun)", postal:"H4G", lat:45.458, lng:-73.572,
+   bio:"Producteur, je cherche des voix et des instruments live à sampler."},
+  {name:"Manon", instrument:"Voix", styles:["Country","Covers"], level:"Pro", goal:"Rejoindre un band",
+   city:"Farnham", postal:"J2N", lat:45.283, lng:-72.983,
+   bio:"Chanteuse country, 15 ans de scène, répertoire bilingue prêt pour les festivals."},
+  {name:"Hugo", instrument:"Batterie", styles:["Métal"], level:"Intermédiaire", goal:"Former un band",
+   city:"Saint-Constant", postal:"J5A", lat:45.375, lng:-73.570,
+   bio:"Double pédale, blast beats, mais je sais aussi jouer soft quand il faut."},
+  {name:"Clara", instrument:"Trompette", styles:["Jazz","Covers"], level:"Avancé", goal:"Jam occasionnel",
+   city:"Granby", postal:"J2G", lat:45.400, lng:-72.733,
+   bio:"Trompette et bugle. Fan de standards et de big band."}
+];
+
+const state = {
+  center: {lat:45.307, lng:-73.263, label:"Saint-Jean-sur-Richelieu"},
+  radiusKm: 25,
+  instruments: new Set(), styles: new Set(), level:"", goal:"", selected:null
+};
+
+const map = L.map("map").setView([state.center.lat, state.center.lng], 10);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 18, attribution: "© OpenStreetMap"
+}).addTo(map);
+
+let circle = null, centerMarker = null;
+const markers = new Map();
+
+function haversineKm(a, b){
+  const R = 6371, rad = d => d * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat/2)**2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const esc = s => String(s).replace(/[&<>"']/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function pinIcon(emoji, me=false){
+  return L.divIcon({className:"", iconSize:[34,34], iconAnchor:[17,17],
+    html:`<div class="pin${me ? " me" : ""}">${emoji}</div>`});
+}
+
+function visibleMusicians(){
+  return musicians
+    .map(m => ({...m, dist: haversineKm(state.center, m)}))
+    .filter(m => m.dist <= state.radiusKm)
+    .filter(m => !state.instruments.size || state.instruments.has(m.instrument))
+    .filter(m => !state.styles.size || m.styles.some(s => state.styles.has(s)))
+    .filter(m => !state.level || m.level === state.level)
+    .filter(m => !state.goal || m.goal === state.goal)
+    .sort((a,b) => a.dist - b.dist);
+}
+
+function popupHtml(m){
+  return `<b>${ICONS[m.instrument] || "🎵"} ${esc(m.name)}</b> — ${esc(m.instrument)}<br>
+    📍 ${esc(m.city)} (${esc(m.postal)}) · à ${m.dist.toFixed(1).replace(".",",")} km<br>
+    ${m.styles.map(esc).join(" · ")} · ${esc(m.level)}<br>
+    <i>${esc(m.bio)}</i><br>
+    <b>Objectif :</b> ${esc(m.goal)}`;
+}
+
+function render(){
+  const list = visibleMusicians();
+
+  if (circle) circle.remove();
+  circle = L.circle([state.center.lat, state.center.lng],
+    {radius: state.radiusKm * 1000, color:"#ffb340", weight:2, fillOpacity:.07}).addTo(map);
+  if (centerMarker) centerMarker.remove();
+  centerMarker = L.marker([state.center.lat, state.center.lng], {icon: pinIcon("📍", true)})
+    .addTo(map).bindPopup(`<b>Centre de recherche</b><br>${esc(state.center.label)}`);
+
+  const seen = new Set();
+  for (const m of list){
+    seen.add(m.name);
+    if (!markers.has(m.name)){
+      const mk = L.marker([m.lat, m.lng], {icon: pinIcon(ICONS[m.instrument] || "🎵")}).addTo(map);
+      mk.on("click", () => select(m.name, false));
+      markers.set(m.name, mk);
+    }
+    markers.get(m.name).bindPopup(popupHtml(m));
+  }
+  for (const [name, mk] of markers){
+    if (!seen.has(name)){ mk.remove(); markers.delete(name); }
+  }
+
+  document.getElementById("count").innerHTML =
+    `<b>${list.length}</b> musicien${list.length > 1 ? "s" : ""} dans un rayon de ${state.radiusKm} km autour de ${esc(state.center.label)}`;
+
+  const box = document.getElementById("list");
+  box.innerHTML = list.length ? "" :
+    `<div class="empty">Aucun musicien ne correspond.<br>Essaie un plus grand rayon ou moins de filtres.</div>`;
+  for (const m of list){
+    const el = document.createElement("article");
+    el.className = "card" + (state.selected === m.name ? " sel" : "");
+    el.innerHTML = `
+      <div class="card-top">
+        <div class="avatar">${ICONS[m.instrument] || "🎵"}</div>
+        <div>
+          <div class="name">${esc(m.name)} · ${esc(m.instrument)}</div>
+          <div class="meta">📍 ${esc(m.city)} (${esc(m.postal)}) · ${esc(m.level)}</div>
+        </div>
+        <div class="dist"><b>${m.dist.toFixed(1).replace(".",",")} km</b><span>à vol d'oiseau</span></div>
+      </div>
+      <div class="tags">
+        ${m.styles.map(s => `<span class="tag">${esc(s)}</span>`).join("")}
+        <span class="tag goal">${esc(m.goal)}</span>
+      </div>`;
+    el.addEventListener("click", () => select(m.name, true));
+    box.appendChild(el);
+  }
+}
+
+function select(name, pan){
+  state.selected = name;
+  const m = visibleMusicians().find(x => x.name === name);
+  if (!m) return;
+  if (pan){
+    document.body.classList.remove("show-list");
+    setTimeout(() => { map.invalidateSize(); map.flyTo([m.lat, m.lng], Math.max(map.getZoom(), 11)); }, 60);
+  }
+  markers.get(name)?.openPopup();
+  render();
+}
+
+// Filtres en pastilles
+function buildChips(elId, values, set){
+  const box = document.getElementById(elId);
+  for (const v of values){
+    const c = document.createElement("button");
+    c.type = "button"; c.className = "chip"; c.textContent = v;
+    c.addEventListener("click", () => {
+      set.has(v) ? set.delete(v) : set.add(v);
+      c.classList.toggle("on", set.has(v));
+      render();
+    });
+    box.appendChild(c);
+  }
+}
+buildChips("instrumentChips", INSTRUMENTS, state.instruments);
+buildChips("styleChips", STYLES, state.styles);
+
+document.getElementById("radius").addEventListener("input", e => {
+  state.radiusKm = Number(e.target.value);
+  document.getElementById("radiusVal").textContent = state.radiusKm + " km";
+  render();
+});
+document.getElementById("level").addEventListener("change", e => { state.level = e.target.value; render(); });
+document.getElementById("goal").addEventListener("change", e => { state.goal = e.target.value; render(); });
+
+// Recherche ville / code postal via OpenStreetMap (Nominatim), Canada seulement.
+document.getElementById("searchForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const q = document.getElementById("place").value.trim();
+  const hint = document.getElementById("placeHint");
+  if (!q) return;
+  hint.textContent = "Recherche…";
+  try {
+    const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=ca&q="
+      + encodeURIComponent(q);
+    const res = await fetch(url, {headers: {"Accept": "application/json"}});
+    const data = await res.json();
+    if (!data.length){ hint.textContent = "Aucun résultat pour « " + q + " ». Essaie une ville ou un code postal canadien."; return; }
+    state.center = {lat: Number(data[0].lat), lng: Number(data[0].lon),
+      label: data[0].display_name.split(",").slice(0,2).join(",")};
+    hint.textContent = "Centre actuel : " + state.center.label +
+      ". Seule la ville / le secteur postal est affiché, jamais une adresse exacte.";
+    map.flyTo([state.center.lat, state.center.lng], 10);
+    render();
+  } catch {
+    hint.textContent = "La recherche de lieu n'a pas répondu. Vérifie ta connexion et réessaie.";
+  }
+});
+
+// Ajout de profil (démo locale)
+const dlg = document.getElementById("addDialog");
+for (const v of INSTRUMENTS) document.getElementById("fInstrument").add(new Option(v, v));
+for (const v of STYLES) document.getElementById("fStyle").add(new Option(v, v));
+document.getElementById("addBtn").addEventListener("click", () => dlg.showModal());
+document.getElementById("cancelAdd").addEventListener("click", () => dlg.close());
+document.getElementById("addForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const city = document.getElementById("fCity").value.trim();
+  const postal = document.getElementById("fPostal").value.trim().toUpperCase() || "—";
+  let lat = state.center.lat, lng = state.center.lng;
+  try {
+    const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=ca&q="
+      + encodeURIComponent(postal !== "—" ? postal : city);
+    const data = await (await fetch(url)).json();
+    if (data.length){ lat = Number(data[0].lat); lng = Number(data[0].lon); }
+  } catch { /* on garde le centre de recherche */ }
+  // Léger décalage aléatoire : on épingle le secteur, pas une adresse.
+  lat += (Math.random() - .5) * .02; lng += (Math.random() - .5) * .02;
+  const m = {
+    name: document.getElementById("fName").value.trim(),
+    instrument: document.getElementById("fInstrument").value,
+    styles: [document.getElementById("fStyle").value],
+    level: document.getElementById("fLevel").value,
+    goal: document.getElementById("fGoal").value,
+    city, postal, lat, lng,
+    bio: document.getElementById("fBio").value.trim() || "Nouveau profil BandFinder."
+  };
+  musicians = musicians.filter(x => x.name !== m.name).concat(m);
+  dlg.close();
+  state.radiusKm = Math.max(state.radiusKm, Math.ceil(haversineKm(state.center, m)) + 1);
+  document.getElementById("radius").value = Math.min(100, state.radiusKm);
+  document.getElementById("radiusVal").textContent = state.radiusKm + " km";
+  render(); select(m.name, true);
+});
+
+// Bascule mobile carte / liste
+const tabMap = document.getElementById("tabMap"), tabList = document.getElementById("tabList");
+function setTab(list){
+  document.body.classList.toggle("show-list", list);
+  tabMap.className = list ? "btn-ghost" : "btn-accent";
+  tabList.className = list ? "btn-accent" : "btn-ghost";
+  if (!list) setTimeout(() => map.invalidateSize(), 60);
+}
+tabMap.addEventListener("click", () => setTab(false));
+tabList.addEventListener("click", () => setTab(true));
+
+render();
+</script>
+</body>
+</html>
