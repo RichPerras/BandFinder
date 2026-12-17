@@ -68,6 +68,13 @@
     width:34px;height:34px;display:grid;place-items:center;font-size:17px;
     box-shadow:0 2px 8px #000a}
   .pin.me{background:var(--accent2);color:#fff}
+  .locate-btn{width:44px;height:44px;border-radius:50%;background:var(--panel2);
+    color:var(--text);border:1px solid var(--line);font-size:21px;line-height:1;
+    box-shadow:0 2px 10px #0009;display:grid;place-items:center}
+  .locate-btn:hover{border-color:var(--accent)}
+  .locate-btn[disabled]{opacity:.55;cursor:wait}
+  .locate-btn.locating{animation:pulse 1s ease-in-out infinite}
+  @keyframes pulse{50%{transform:scale(1.12);border-color:var(--accent)}}
   dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);
     border-radius:16px;max-width:460px;width:calc(100% - 32px);padding:20px}
   dialog::backdrop{background:#000a}
@@ -252,8 +259,59 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 18, attribution: "© OpenStreetMap"
 }).addTo(map);
 
-let circle = null, centerMarker = null;
+let circle = null, centerMarker = null, accuracyCircle = null;
 const markers = new Map();
+
+// Bouton « Me géolocaliser » sur la carte (avec permission de l'utilisateur).
+const LocateControl = L.Control.extend({
+  options: {position: "topright"},
+  onAdd(){
+    const btn = L.DomUtil.create("button", "locate-btn");
+    btn.type = "button";
+    btn.textContent = "◎";
+    btn.title = "Me géolocaliser";
+    btn.setAttribute("aria-label", "Me géolocaliser");
+    L.DomEvent.disableClickPropagation(btn);
+    L.DomEvent.on(btn, "click", () => locateMe(btn));
+    return btn;
+  }
+});
+map.addControl(new LocateControl());
+
+function locateMe(btn){
+  const hint = document.getElementById("placeHint");
+  if (!("geolocation" in navigator)){
+    hint.textContent = "La géolocalisation n'est pas disponible dans ce navigateur. Cherche plutôt une ville ou un code postal.";
+    return;
+  }
+  btn.disabled = true;
+  btn.classList.add("locating");
+  hint.textContent = "Géolocalisation en cours… autorise l'accès à ta position si le navigateur le demande.";
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      btn.disabled = false;
+      btn.classList.remove("locating");
+      const {latitude, longitude, accuracy} = pos.coords;
+      state.center = {lat: latitude, lng: longitude, label: "ta position"};
+      document.getElementById("place").value = "";
+      hint.textContent = "Centre actuel : ta position (précision ±" +
+        Math.max(1, Math.round(accuracy)) + " m). Elle reste dans ton navigateur; rien n'est envoyé ni enregistré.";
+      if (accuracyCircle) accuracyCircle.remove();
+      accuracyCircle = L.circle([latitude, longitude],
+        {radius: accuracy, color:"#ff5c7a", weight:1, fillOpacity:.12}).addTo(map);
+      render();
+      map.flyToBounds(circle.getBounds(), {padding: [30, 30]});
+    },
+    err => {
+      btn.disabled = false;
+      btn.classList.remove("locating");
+      hint.textContent = err.code === err.PERMISSION_DENIED
+        ? "Géolocalisation refusée. Pas de souci : cherche une ville ou un code postal, ou autorise la position dans les réglages du navigateur."
+        : "Impossible d'obtenir ta position pour le moment. Cherche plutôt une ville ou un code postal.";
+    },
+    {enableHighAccuracy: true, timeout: 10000, maximumAge: 60000}
+  );
+}
 
 function haversineKm(a, b){
   const R = 6371, rad = d => d * Math.PI / 180;
@@ -391,6 +449,7 @@ document.getElementById("searchForm").addEventListener("submit", async e => {
     if (!data.length){ hint.textContent = "Aucun résultat pour « " + q + " ». Essaie une ville ou un code postal canadien."; return; }
     state.center = {lat: Number(data[0].lat), lng: Number(data[0].lon),
       label: data[0].display_name.split(",").slice(0,2).join(",")};
+    if (accuracyCircle){ accuracyCircle.remove(); accuracyCircle = null; }
     hint.textContent = "Centre actuel : " + state.center.label +
       ". Seule la ville / le secteur postal est affiché, jamais une adresse exacte.";
     map.flyTo([state.center.lat, state.center.lng], 10);
