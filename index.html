@@ -78,8 +78,8 @@
   .map-postal{display:flex;flex-direction:column;gap:4px}
   .map-postal form{display:flex;gap:6px;background:var(--panel2);border:1px solid var(--line);
     border-radius:999px;padding:5px;box-shadow:0 2px 10px #0009}
-  .map-postal input{width:118px;background:transparent;border:0;color:var(--text);
-    padding:6px 4px 6px 10px;text-transform:uppercase;font-weight:600;letter-spacing:.04em}
+  .map-postal input{width:200px;max-width:58vw;background:transparent;border:0;color:var(--text);
+    padding:6px 4px 6px 10px;font-weight:600}
   .map-postal input:focus{outline:none}
   .map-postal input::placeholder{color:var(--muted);text-transform:none;font-weight:400;letter-spacing:0}
   .map-postal button{width:36px;height:36px;border-radius:50%;background:var(--accent);
@@ -325,9 +325,9 @@ const PostalControl = L.Control.extend({
     const wrap = L.DomUtil.create("div", "map-postal");
     wrap.innerHTML =
       '<form id="mapPostalForm">' +
-      '<input id="mapPostal" placeholder="Code postal" maxlength="7" ' +
-      'autocomplete="postal-code" aria-label="Code postal">' +
-      '<button type="submit" title="Chercher ce code postal" aria-label="Chercher ce code postal">🔍</button>' +
+      '<input id="mapPostal" placeholder="Code postal ou ville" maxlength="60" ' +
+      'autocomplete="off" aria-label="Code postal ou ville">' +
+      '<button type="submit" title="Chercher ce lieu" aria-label="Chercher ce lieu">🔍</button>' +
       '</form><div class="map-postal-msg" id="mapPostalMsg" role="status"></div>';
     L.DomEvent.disableClickPropagation(wrap);
     L.DomEvent.disableScrollPropagation(wrap);
@@ -567,13 +567,28 @@ async function searchPlace(q){
   if (!q) return;
   say("Recherche…");
   try {
-    const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=ca&q="
-      + encodeURIComponent(q);
-    const res = await fetch(url, {headers: {"Accept": "application/json"}});
-    const data = await res.json();
-    if (!data.length){ say("Aucun résultat pour « " + q + " ». Essaie une ville ou un code postal canadien."); return; }
-    state.center = {lat: Number(data[0].lat), lng: Number(data[0].lon),
-      label: data[0].display_name.split(",").slice(0,2).join(",")};
+    // Code postal canadien (J3B ou J3B 1A1) : recherche structurée, bien plus fiable
+    // qu'une recherche libre. Sinon, recherche libre par nom de ville.
+    const compact = q.toUpperCase().replace(/\s+/g, "");
+    const isPostal = /^[A-Z]\d[A-Z](\d[A-Z]\d)?$/.test(compact);
+    const base = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&countrycodes=ca";
+    const queries = isPostal
+      ? [base + "&postalcode=" + encodeURIComponent(compact),
+         base + "&q=" + encodeURIComponent(q + ", Canada")]
+      : [base + "&q=" + encodeURIComponent(q)];
+    let data = [];
+    for (const url of queries){
+      const res = await fetch(url, {headers: {"Accept": "application/json"}});
+      data = await res.json();
+      if (data.length) break;
+    }
+    if (!data.length){ say("Aucun résultat pour « " + q + " ». Essaie une ville ou un code postal canadien, par exemple Saint-Jean-sur-Richelieu ou J3B."); return; }
+    const addr = data[0].address || {};
+    const city = addr.city || addr.town || addr.village || addr.municipality || "";
+    const label = isPostal
+      ? (compact.length === 6 ? compact.slice(0,3) + " " + compact.slice(3) : compact) + (city ? " (" + city + ")" : "")
+      : (city || data[0].display_name.split(",").slice(0,2).join(","));
+    state.center = {lat: Number(data[0].lat), lng: Number(data[0].lon), label};
     if (accuracyCircle){ accuracyCircle.remove(); accuracyCircle = null; }
     say("Centre actuel : " + state.center.label +
       ". Seule la ville / le secteur postal est affiché, jamais une adresse exacte.");
@@ -588,22 +603,30 @@ document.getElementById("searchForm").addEventListener("submit", e => {
   e.preventDefault();
   searchPlace(document.getElementById("place").value.trim());
 });
-// Champ code postal sur la carte : accepte J3B ou J3B 1A1, synchronisé avec le panneau.
+// Champ sur la carte : code postal (J3B ou J3B 1A1) ou nom de ville,
+// synchronisé avec le panneau.
 document.getElementById("mapPostalForm").addEventListener("submit", e => {
   e.preventDefault();
   const input = document.getElementById("mapPostal");
-  const raw = input.value.trim().toUpperCase().replace(/\s+/g, "");
+  const value = input.value.trim();
+  const raw = value.toUpperCase().replace(/\s+/g, "");
   const msg = document.getElementById("mapPostalMsg");
-  if (!/^[A-Z]\d[A-Z](\d[A-Z]\d)?$/.test(raw)){
-    msg.textContent = "Code postal invalide. Exemple : J3B ou J3B 1A1.";
+  if (!value) return;
+  if (/^[A-Z]\d[A-Z](\d[A-Z]\d)?$/.test(raw)){
+    const formatted = raw.length === 6 ? raw.slice(0,3) + " " + raw.slice(3) : raw;
+    input.value = formatted;
+    document.getElementById("place").value = formatted;
+    searchPlace(formatted);
+    return;
+  }
+  if (/^[A-Z]\d/.test(raw) && raw.length <= 6){
+    msg.textContent = "Code postal invalide. Exemple : J3B ou J3B 1A1 — ou écris le nom d'une ville.";
     msg.classList.add("show");
     input.focus();
     return;
   }
-  const formatted = raw.length === 6 ? raw.slice(0,3) + " " + raw.slice(3) : raw;
-  input.value = formatted;
-  document.getElementById("place").value = formatted;
-  searchPlace(formatted);
+  document.getElementById("place").value = value;
+  searchPlace(value);
 });
 
 // Ajout de profil (démo locale)
