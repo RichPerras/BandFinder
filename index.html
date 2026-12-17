@@ -556,7 +556,33 @@ document.getElementById("radius").addEventListener("input", e => {
 document.getElementById("level").addEventListener("change", e => { state.level = e.target.value; render(); });
 document.getElementById("goal").addEventListener("change", e => { state.goal = e.target.value; render(); });
 
-// Recherche ville / code postal via OpenStreetMap (Nominatim), Canada seulement.
+// Recherche ville / code postal, Canada seulement.
+// Ville : Nominatim (OpenStreetMap). Code postal : Nominatim ne connaît pas les
+// codes postaux canadiens (testé avec J3B 6X3 : aucun résultat, et une recherche
+// libre peut partir à l'autre bout du pays), donc on passe par geocoder.ca,
+// avec Photon en repli. Dans tous les cas on valide que le résultat correspond
+// au secteur postal demandé avant de déplacer la carte.
+async function geocodePostal(compact){
+  const fsa = compact.slice(0, 3);
+  try {
+    const d = await (await fetch("https://geocoder.ca/" + compact + "?json=1")).json();
+    if (d && d.latt && d.longt && String(d.postal || "").toUpperCase().startsWith(fsa))
+      return {lat: Number(d.latt), lng: Number(d.longt), city: d.city || ""};
+  } catch { /* repli Photon ci-dessous */ }
+  try {
+    const q = compact.length === 6 ? compact.slice(0,3) + " " + compact.slice(3) : compact;
+    const d = await (await fetch("https://photon.komoot.io/api/?limit=5&q=" +
+      encodeURIComponent(q))).json();
+    for (const f of (d.features || [])){
+      const props = f.properties || {};
+      const name = String(props.name || props.postcode || "").toUpperCase().replace(/\s+/g, "");
+      if (props.countrycode === "CA" && name.startsWith(fsa))
+        return {lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
+                city: props.city || ""};
+    }
+  } catch { /* aucun résultat fiable */ }
+  return null;
+}
 async function searchPlace(q){
   const hint = document.getElementById("placeHint");
   const msg = document.getElementById("mapPostalMsg");
@@ -566,34 +592,35 @@ async function searchPlace(q){
   };
   if (!q) return;
   say("Recherche…");
+  const compact = q.toUpperCase().replace(/\s+/g, "");
+  const isPostal = /^[A-Z]\d[A-Z](\d[A-Z]\d)?$/.test(compact);
   try {
-    // Code postal canadien (J3B ou J3B 1A1) : recherche structurée, bien plus fiable
-    // qu'une recherche libre. Sinon, recherche libre par nom de ville.
-    const compact = q.toUpperCase().replace(/\s+/g, "");
-    const isPostal = /^[A-Z]\d[A-Z](\d[A-Z]\d)?$/.test(compact);
-    const base = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&countrycodes=ca";
-    const queries = isPostal
-      ? [base + "&postalcode=" + encodeURIComponent(compact),
-         base + "&q=" + encodeURIComponent(q + ", Canada")]
-      : [base + "&q=" + encodeURIComponent(q)];
-    let data = [];
-    for (const url of queries){
-      const res = await fetch(url, {headers: {"Accept": "application/json"}});
-      data = await res.json();
-      if (data.length) break;
+    let found = null, label = "";
+    if (isPostal){
+      found = await geocodePostal(compact);
+      const pretty = compact.length === 6 ? compact.slice(0,3) + " " + compact.slice(3) : compact;
+      label = pretty + (found && found.city ? " (" + found.city + ")" : "");
+    } else {
+      const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&countrycodes=ca&q="
+        + encodeURIComponent(q);
+      const data = await (await fetch(url, {headers: {"Accept": "application/json"}})).json();
+      if (data.length){
+        const addr = data[0].address || {};
+        found = {lat: Number(data[0].lat), lng: Number(data[0].lon)};
+        label = addr.city || addr.town || addr.village || addr.municipality ||
+          data[0].display_name.split(",").slice(0,2).join(",");
+      }
     }
-    if (!data.length){ say("Aucun résultat pour « " + q + " ». Essaie une ville ou un code postal canadien, par exemple Saint-Jean-sur-Richelieu ou J3B."); return; }
-    const addr = data[0].address || {};
-    const city = addr.city || addr.town || addr.village || addr.municipality || "";
-    const label = isPostal
-      ? (compact.length === 6 ? compact.slice(0,3) + " " + compact.slice(3) : compact) + (city ? " (" + city + ")" : "")
-      : (city || data[0].display_name.split(",").slice(0,2).join(","));
-    state.center = {lat: Number(data[0].lat), lng: Number(data[0].lon), label};
+    if (!found){
+      say("Aucun résultat fiable pour « " + q + " ». Essaie le nom d'une ville, par exemple Saint-Jean-sur-Richelieu, ou le bouton ◎ pour te géolocaliser.");
+      return;
+    }
+    state.center = {lat: found.lat, lng: found.lng, label};
     if (accuracyCircle){ accuracyCircle.remove(); accuracyCircle = null; }
-    say("Centre actuel : " + state.center.label +
+    say("Centre actuel : " + label +
       ". Seule la ville / le secteur postal est affiché, jamais une adresse exacte.");
     if (msg) setTimeout(() => msg.classList.remove("show"), 4000);
-    map.flyTo([state.center.lat, state.center.lng], 10);
+    map.flyTo([found.lat, found.lng], 11);
     render();
   } catch {
     say("La recherche de lieu n'a pas répondu. Vérifie ta connexion et réessaie.");
