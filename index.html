@@ -87,6 +87,11 @@
   .map-postal .map-postal-msg{display:none;max-width:230px;background:var(--panel2);
     border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:.78rem;color:var(--muted)}
   .map-postal .map-postal-msg.show{display:block}
+  .map-radius{display:flex;align-items:center;gap:10px;background:var(--panel2);
+    border:1px solid var(--line);border-radius:999px;padding:8px 14px;
+    box-shadow:0 2px 10px #0009;font-size:.9rem;white-space:nowrap}
+  .map-radius b{color:var(--accent);min-width:52px}
+  .map-radius input[type=range]{width:150px;max-width:42vw;accent-color:var(--accent)}
   .profile-page{position:fixed;inset:0;z-index:1200;background:#0b0e14f2;
     overflow-y:auto;padding:18px 14px 40px}
   .profile-page[hidden]{display:none}
@@ -336,6 +341,33 @@ const PostalControl = L.Control.extend({
 });
 map.addControl(new PostalControl());
 
+// Filtre de rayon directement sur la carte, synchronisé avec le panneau.
+const RadiusControl = L.Control.extend({
+  options: {position: "bottomleft"},
+  onAdd(){
+    const wrap = L.DomUtil.create("div", "map-radius");
+    wrap.innerHTML =
+      '<label for="mapRadius">Rayon</label>' +
+      '<input type="range" id="mapRadius" min="5" max="100" step="5" value="25" aria-label="Rayon de recherche en kilomètres">' +
+      '<b id="mapRadiusVal">25 km</b>';
+    L.DomEvent.disableClickPropagation(wrap);
+    L.DomEvent.disableScrollPropagation(wrap);
+    return wrap;
+  }
+});
+map.addControl(new RadiusControl());
+
+function setRadius(km){
+  state.radiusKm = km;
+  document.getElementById("radius").value = Math.min(100, km);
+  document.getElementById("radiusVal").textContent = km + " km";
+  const mr = document.getElementById("mapRadius");
+  if (mr) mr.value = Math.min(100, km);
+  const mv = document.getElementById("mapRadiusVal");
+  if (mv) mv.textContent = km + " km";
+  render();
+}
+
 function locateMe(btn){
   const hint = document.getElementById("placeHint");
   if (!("geolocation" in navigator)){
@@ -548,11 +580,8 @@ function buildChips(elId, values, set){
 buildChips("instrumentChips", INSTRUMENTS, state.instruments);
 buildChips("styleChips", STYLES, state.styles);
 
-document.getElementById("radius").addEventListener("input", e => {
-  state.radiusKm = Number(e.target.value);
-  document.getElementById("radiusVal").textContent = state.radiusKm + " km";
-  render();
-});
+document.getElementById("radius").addEventListener("input", e => setRadius(Number(e.target.value)));
+document.getElementById("mapRadius").addEventListener("input", e => setRadius(Number(e.target.value)));
 document.getElementById("level").addEventListener("change", e => { state.level = e.target.value; render(); });
 document.getElementById("goal").addEventListener("change", e => { state.goal = e.target.value; render(); });
 
@@ -686,10 +715,8 @@ document.getElementById("addForm").addEventListener("submit", async e => {
   };
   musicians = musicians.filter(x => x.name !== m.name).concat(m);
   dlg.close();
-  state.radiusKm = Math.max(state.radiusKm, Math.ceil(haversineKm(state.center, m)) + 1);
-  document.getElementById("radius").value = Math.min(100, state.radiusKm);
-  document.getElementById("radiusVal").textContent = state.radiusKm + " km";
-  render(); select(m.name, true);
+  setRadius(Math.max(state.radiusKm, Math.ceil(haversineKm(state.center, m)) + 1));
+  select(m.name, true);
 });
 
 // Bascule mobile carte / liste
