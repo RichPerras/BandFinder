@@ -24,10 +24,16 @@
   .tagline{color:var(--muted);font-size:13px;margin-top:2px}
   .proto{margin-left:auto;background:#2a2113;color:var(--accent);border:1px solid #57451d;
     padding:4px 10px;border-radius:999px;font-size:12px;white-space:nowrap}
-  .filters{background:var(--panel);border-bottom:1px solid var(--line);
-    padding:12px 16px 4px;display:grid;gap:4px 22px;
-    grid-template-columns:repeat(auto-fit,minmax(250px,1fr));align-items:start}
-  .filters .field{margin-bottom:10px}
+  .actions{display:flex;gap:8px;padding:10px 16px;background:var(--panel);
+    border-bottom:1px solid var(--line)}
+  .actions .spacer{flex:1}
+  .badge{display:inline-grid;place-items:center;min-width:20px;height:20px;
+    padding:0 5px;border-radius:999px;background:var(--accent2);color:#fff;
+    font-size:12px;font-weight:700;margin-left:6px;vertical-align:2px}
+  .badge[hidden]{display:none}
+  #filtersDialog{max-width:560px;max-height:88dvh;overflow-y:auto}
+  .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .dialog-head h2{margin:0}
   main{display:grid;grid-template-columns:380px 1fr;flex:1;min-height:0}
   aside{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:16px}
   #map{height:100%;width:100%;background:#0b0b10}
@@ -108,7 +114,6 @@
   .hint{color:var(--muted);font-size:12.5px;line-height:1.45}
   .toggle{display:none}
   @media (max-width:820px){
-    .filters{grid-template-columns:1fr;max-height:42dvh;overflow-y:auto}
     main{grid-template-columns:1fr}
     aside{border-right:0;order:2;display:none}
     #mapwrap{order:1;min-height:0}
@@ -135,7 +140,31 @@
   <button class="btn-ghost" id="tabList" type="button">🎵 Musiciens</button>
 </div>
 
-<section class="filters" aria-label="Filtres de recherche">
+<div class="actions">
+  <button class="btn-accent" id="openFilters" type="button">🎚️ Filtres<span class="badge" id="filterBadge" hidden>0</span></button>
+  <div class="spacer"></div>
+  <button class="btn-ghost" id="addBtn" type="button">➕ Ajouter mon profil</button>
+</div>
+
+<main>
+  <aside>
+    <p class="count" id="count"></p>
+    <div id="list"></div>
+  </aside>
+
+  <div id="mapwrap"><div id="map" aria-label="Carte des musiciens"></div></div>
+</main>
+
+<section class="profile-page" id="profilePage" hidden aria-label="Profil du musicien">
+  <div class="profile-card">
+    <button class="btn-ghost profile-back" id="profileBack" type="button">← Retour à la carte</button>
+    <div id="profileContent"></div>
+  </div>
+</section>
+
+<dialog id="filtersDialog" aria-label="Filtres de recherche">
+  <div class="dialog-head"><h2>🎚️ Filtres</h2><button class="btn-ghost" id="closeFilters" type="button" aria-label="Fermer les filtres">✕</button></div>
+
     <form id="searchForm">
       <div class="field">
         <label for="place">Ville ou code postal</label>
@@ -181,25 +210,9 @@
       </div>
     </div>
 
-    <button class="btn-ghost" id="addBtn" type="button" style="width:100%">➕ Ajouter mon profil (démo locale)</button>
 
-</section>
-
-<main>
-  <aside>
-    <p class="count" id="count"></p>
-    <div id="list"></div>
-  </aside>
-
-  <div id="mapwrap"><div id="map" aria-label="Carte des musiciens"></div></div>
-</main>
-
-<section class="profile-page" id="profilePage" hidden aria-label="Profil du musicien">
-  <div class="profile-card">
-    <button class="btn-ghost profile-back" id="profileBack" type="button">← Retour à la carte</button>
-    <div id="profileContent"></div>
-  </div>
-</section>
+  <button class="btn-accent" id="applyFilters" type="button" style="width:100%">Voir les résultats</button>
+</dialog>
 
 <dialog id="addDialog">
   <h2>Ajouter mon profil</h2>
@@ -395,6 +408,7 @@ function popupHtml(m){
 }
 
 function render(){
+  updateFilterBadge();
   const list = visibleMusicians();
 
   if (circle) circle.remove();
@@ -536,6 +550,17 @@ buildChips("instrumentChips", INSTRUMENTS, state.instruments);
 buildChips("styleChips", STYLES, state.styles);
 
 document.getElementById("radius").addEventListener("input", e => setRadius(Number(e.target.value)));
+const filtersDlg = document.getElementById("filtersDialog");
+document.getElementById("openFilters").addEventListener("click", () => filtersDlg.showModal());
+document.getElementById("closeFilters").addEventListener("click", () => filtersDlg.close());
+document.getElementById("applyFilters").addEventListener("click", () => filtersDlg.close());
+function updateFilterBadge(){
+  const n = state.instruments.size + state.styles.size +
+    (state.level ? 1 : 0) + (state.goal ? 1 : 0) + (state.radiusKm !== 25 ? 1 : 0);
+  const badge = document.getElementById("filterBadge");
+  badge.textContent = n;
+  badge.hidden = n === 0;
+}
 document.getElementById("level").addEventListener("change", e => { state.level = e.target.value; render(); });
 document.getElementById("goal").addEventListener("change", e => { state.goal = e.target.value; render(); });
 
