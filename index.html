@@ -75,6 +75,18 @@
   .locate-btn[disabled]{opacity:.55;cursor:wait}
   .locate-btn.locating{animation:pulse 1s ease-in-out infinite}
   @keyframes pulse{50%{transform:scale(1.12);border-color:var(--accent)}}
+  .map-postal{display:flex;flex-direction:column;gap:4px}
+  .map-postal form{display:flex;gap:6px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:999px;padding:5px;box-shadow:0 2px 10px #0009}
+  .map-postal input{width:118px;background:transparent;border:0;color:var(--text);
+    padding:6px 4px 6px 10px;text-transform:uppercase;font-weight:600;letter-spacing:.04em}
+  .map-postal input:focus{outline:none}
+  .map-postal input::placeholder{color:var(--muted);text-transform:none;font-weight:400;letter-spacing:0}
+  .map-postal button{width:36px;height:36px;border-radius:50%;background:var(--accent);
+    color:#1a1206;border:0;font-size:16px;line-height:1;display:grid;place-items:center}
+  .map-postal .map-postal-msg{display:none;max-width:230px;background:var(--panel2);
+    border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:.78rem;color:var(--muted)}
+  .map-postal .map-postal-msg.show{display:block}
   dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);
     border-radius:16px;max-width:460px;width:calc(100% - 32px);padding:20px}
   dialog::backdrop{background:#000a}
@@ -278,6 +290,24 @@ const LocateControl = L.Control.extend({
 });
 map.addControl(new LocateControl());
 
+// Champ code postal directement sur la carte.
+const PostalControl = L.Control.extend({
+  options: {position: "topleft"},
+  onAdd(){
+    const wrap = L.DomUtil.create("div", "map-postal");
+    wrap.innerHTML =
+      '<form id="mapPostalForm">' +
+      '<input id="mapPostal" placeholder="Code postal" maxlength="7" ' +
+      'autocomplete="postal-code" aria-label="Code postal">' +
+      '<button type="submit" title="Chercher ce code postal" aria-label="Chercher ce code postal">🔍</button>' +
+      '</form><div class="map-postal-msg" id="mapPostalMsg" role="status"></div>';
+    L.DomEvent.disableClickPropagation(wrap);
+    L.DomEvent.disableScrollPropagation(wrap);
+    return wrap;
+  }
+});
+map.addControl(new PostalControl());
+
 function locateMe(btn){
   const hint = document.getElementById("placeHint");
   if (!("geolocation" in navigator)){
@@ -294,6 +324,8 @@ function locateMe(btn){
       const {latitude, longitude, accuracy} = pos.coords;
       state.center = {lat: latitude, lng: longitude, label: "ta position"};
       document.getElementById("place").value = "";
+      const mp = document.getElementById("mapPostal");
+      if (mp) mp.value = "";
       hint.textContent = "Centre actuel : ta position (précision ±" +
         Math.max(1, Math.round(accuracy)) + " m). Elle reste dans ton navigateur; rien n'est envoyé ni enregistré.";
       if (accuracyCircle) accuracyCircle.remove();
@@ -435,28 +467,53 @@ document.getElementById("level").addEventListener("change", e => { state.level =
 document.getElementById("goal").addEventListener("change", e => { state.goal = e.target.value; render(); });
 
 // Recherche ville / code postal via OpenStreetMap (Nominatim), Canada seulement.
-document.getElementById("searchForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  const q = document.getElementById("place").value.trim();
+async function searchPlace(q){
   const hint = document.getElementById("placeHint");
+  const msg = document.getElementById("mapPostalMsg");
+  const say = text => {
+    hint.textContent = text;
+    if (msg){ msg.textContent = text; msg.classList.add("show"); }
+  };
   if (!q) return;
-  hint.textContent = "Recherche…";
+  say("Recherche…");
   try {
     const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=ca&q="
       + encodeURIComponent(q);
     const res = await fetch(url, {headers: {"Accept": "application/json"}});
     const data = await res.json();
-    if (!data.length){ hint.textContent = "Aucun résultat pour « " + q + " ». Essaie une ville ou un code postal canadien."; return; }
+    if (!data.length){ say("Aucun résultat pour « " + q + " ». Essaie une ville ou un code postal canadien."); return; }
     state.center = {lat: Number(data[0].lat), lng: Number(data[0].lon),
       label: data[0].display_name.split(",").slice(0,2).join(",")};
     if (accuracyCircle){ accuracyCircle.remove(); accuracyCircle = null; }
-    hint.textContent = "Centre actuel : " + state.center.label +
-      ". Seule la ville / le secteur postal est affiché, jamais une adresse exacte.";
+    say("Centre actuel : " + state.center.label +
+      ". Seule la ville / le secteur postal est affiché, jamais une adresse exacte.");
+    if (msg) setTimeout(() => msg.classList.remove("show"), 4000);
     map.flyTo([state.center.lat, state.center.lng], 10);
     render();
   } catch {
-    hint.textContent = "La recherche de lieu n'a pas répondu. Vérifie ta connexion et réessaie.";
+    say("La recherche de lieu n'a pas répondu. Vérifie ta connexion et réessaie.");
   }
+}
+document.getElementById("searchForm").addEventListener("submit", e => {
+  e.preventDefault();
+  searchPlace(document.getElementById("place").value.trim());
+});
+// Champ code postal sur la carte : accepte J3B ou J3B 1A1, synchronisé avec le panneau.
+document.getElementById("mapPostalForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const input = document.getElementById("mapPostal");
+  const raw = input.value.trim().toUpperCase().replace(/\s+/g, "");
+  const msg = document.getElementById("mapPostalMsg");
+  if (!/^[A-Z]\d[A-Z](\d[A-Z]\d)?$/.test(raw)){
+    msg.textContent = "Code postal invalide. Exemple : J3B ou J3B 1A1.";
+    msg.classList.add("show");
+    input.focus();
+    return;
+  }
+  const formatted = raw.length === 6 ? raw.slice(0,3) + " " + raw.slice(3) : raw;
+  input.value = formatted;
+  document.getElementById("place").value = formatted;
+  searchPlace(formatted);
 });
 
 // Ajout de profil (démo locale)
