@@ -15,6 +15,7 @@
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{display:flex;flex-direction:column;height:100dvh}
   header{display:flex;align-items:center;gap:14px;padding:12px 18px;
     background:linear-gradient(90deg,#17171f,#1d1626);border-bottom:1px solid var(--line)}
   .logo{font-size:26px}
@@ -23,7 +24,11 @@
   .tagline{color:var(--muted);font-size:13px;margin-top:2px}
   .proto{margin-left:auto;background:#2a2113;color:var(--accent);border:1px solid #57451d;
     padding:4px 10px;border-radius:999px;font-size:12px;white-space:nowrap}
-  main{display:grid;grid-template-columns:380px 1fr;height:calc(100% - 65px)}
+  .filters{background:var(--panel);border-bottom:1px solid var(--line);
+    padding:12px 16px 4px;display:grid;gap:4px 22px;
+    grid-template-columns:repeat(auto-fit,minmax(250px,1fr));align-items:start}
+  .filters .field{margin-bottom:10px}
+  main{display:grid;grid-template-columns:380px 1fr;flex:1;min-height:0}
   aside{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:16px}
   #map{height:100%;width:100%;background:#0b0b10}
   .field{margin-bottom:14px}
@@ -75,23 +80,6 @@
   .locate-btn[disabled]{opacity:.55;cursor:wait}
   .locate-btn.locating{animation:pulse 1s ease-in-out infinite}
   @keyframes pulse{50%{transform:scale(1.12);border-color:var(--accent)}}
-  .map-postal{display:flex;flex-direction:column;gap:4px}
-  .map-postal form{display:flex;gap:6px;background:var(--panel2);border:1px solid var(--line);
-    border-radius:999px;padding:5px;box-shadow:0 2px 10px #0009}
-  .map-postal input{width:200px;max-width:58vw;background:transparent;border:0;color:var(--text);
-    padding:6px 4px 6px 10px;font-weight:600}
-  .map-postal input:focus{outline:none}
-  .map-postal input::placeholder{color:var(--muted);text-transform:none;font-weight:400;letter-spacing:0}
-  .map-postal button{width:36px;height:36px;border-radius:50%;background:var(--accent);
-    color:#1a1206;border:0;font-size:16px;line-height:1;display:grid;place-items:center}
-  .map-postal .map-postal-msg{display:none;max-width:230px;background:var(--panel2);
-    border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:.78rem;color:var(--muted)}
-  .map-postal .map-postal-msg.show{display:block}
-  .map-radius{display:flex;align-items:center;gap:10px;background:var(--panel2);
-    border:1px solid var(--line);border-radius:999px;padding:8px 14px;
-    box-shadow:0 2px 10px #0009;font-size:.9rem;white-space:nowrap}
-  .map-radius b{color:var(--accent);min-width:52px}
-  .map-radius input[type=range]{width:150px;max-width:42vw;accent-color:var(--accent)}
   .profile-page{position:fixed;inset:0;z-index:1200;background:#0b0e14f2;
     overflow-y:auto;padding:18px 14px 40px}
   .profile-page[hidden]{display:none}
@@ -120,7 +108,8 @@
   .hint{color:var(--muted);font-size:12.5px;line-height:1.45}
   .toggle{display:none}
   @media (max-width:820px){
-    main{grid-template-columns:1fr;height:calc(100% - 65px)}
+    .filters{grid-template-columns:1fr;max-height:42dvh;overflow-y:auto}
+    main{grid-template-columns:1fr}
     aside{border-right:0;order:2;display:none}
     #mapwrap{order:1;min-height:0}
     body.show-list aside{display:block}
@@ -128,7 +117,6 @@
     .toggle{display:flex;gap:8px;padding:10px 16px;background:var(--panel);
       border-bottom:1px solid var(--line)}
     .toggle button{flex:1}
-    main{height:calc(100% - 65px - 61px)}
   }
 </style>
 </head>
@@ -147,8 +135,7 @@
   <button class="btn-ghost" id="tabList" type="button">🎵 Musiciens</button>
 </div>
 
-<main>
-  <aside>
+<section class="filters" aria-label="Filtres de recherche">
     <form id="searchForm">
       <div class="field">
         <label for="place">Ville ou code postal</label>
@@ -196,6 +183,10 @@
 
     <button class="btn-ghost" id="addBtn" type="button" style="width:100%">➕ Ajouter mon profil (démo locale)</button>
 
+</section>
+
+<main>
+  <aside>
     <p class="count" id="count"></p>
     <div id="list"></div>
   </aside>
@@ -323,48 +314,12 @@ const LocateControl = L.Control.extend({
 });
 map.addControl(new LocateControl());
 
-// Champ code postal directement sur la carte.
-const PostalControl = L.Control.extend({
-  options: {position: "topleft"},
-  onAdd(){
-    const wrap = L.DomUtil.create("div", "map-postal");
-    wrap.innerHTML =
-      '<form id="mapPostalForm">' +
-      '<input id="mapPostal" placeholder="Code postal ou ville" maxlength="60" ' +
-      'autocomplete="off" aria-label="Code postal ou ville">' +
-      '<button type="submit" title="Chercher ce lieu" aria-label="Chercher ce lieu">🔍</button>' +
-      '</form><div class="map-postal-msg" id="mapPostalMsg" role="status"></div>';
-    L.DomEvent.disableClickPropagation(wrap);
-    L.DomEvent.disableScrollPropagation(wrap);
-    return wrap;
-  }
-});
-map.addControl(new PostalControl());
 
-// Filtre de rayon directement sur la carte, synchronisé avec le panneau.
-const RadiusControl = L.Control.extend({
-  options: {position: "bottomleft"},
-  onAdd(){
-    const wrap = L.DomUtil.create("div", "map-radius");
-    wrap.innerHTML =
-      '<label for="mapRadius">Rayon</label>' +
-      '<input type="range" id="mapRadius" min="5" max="100" step="5" value="25" aria-label="Rayon de recherche en kilomètres">' +
-      '<b id="mapRadiusVal">25 km</b>';
-    L.DomEvent.disableClickPropagation(wrap);
-    L.DomEvent.disableScrollPropagation(wrap);
-    return wrap;
-  }
-});
-map.addControl(new RadiusControl());
 
 function setRadius(km){
   state.radiusKm = km;
   document.getElementById("radius").value = Math.min(100, km);
   document.getElementById("radiusVal").textContent = km + " km";
-  const mr = document.getElementById("mapRadius");
-  if (mr) mr.value = Math.min(100, km);
-  const mv = document.getElementById("mapRadiusVal");
-  if (mv) mv.textContent = km + " km";
   render();
 }
 
@@ -581,7 +536,6 @@ buildChips("instrumentChips", INSTRUMENTS, state.instruments);
 buildChips("styleChips", STYLES, state.styles);
 
 document.getElementById("radius").addEventListener("input", e => setRadius(Number(e.target.value)));
-document.getElementById("mapRadius").addEventListener("input", e => setRadius(Number(e.target.value)));
 document.getElementById("level").addEventListener("change", e => { state.level = e.target.value; render(); });
 document.getElementById("goal").addEventListener("change", e => { state.goal = e.target.value; render(); });
 
@@ -657,31 +611,19 @@ async function searchPlace(q){
 }
 document.getElementById("searchForm").addEventListener("submit", e => {
   e.preventDefault();
-  searchPlace(document.getElementById("place").value.trim());
-});
-// Champ sur la carte : code postal (J3B ou J3B 1A1) ou nom de ville,
-// synchronisé avec le panneau.
-document.getElementById("mapPostalForm").addEventListener("submit", e => {
-  e.preventDefault();
-  const input = document.getElementById("mapPostal");
-  const value = input.value.trim();
+  const value = document.getElementById("place").value.trim();
   const raw = value.toUpperCase().replace(/\s+/g, "");
-  const msg = document.getElementById("mapPostalMsg");
-  if (!value) return;
   if (/^[A-Z]\d[A-Z](\d[A-Z]\d)?$/.test(raw)){
     const formatted = raw.length === 6 ? raw.slice(0,3) + " " + raw.slice(3) : raw;
-    input.value = formatted;
     document.getElementById("place").value = formatted;
     searchPlace(formatted);
     return;
   }
   if (/^[A-Z]\d/.test(raw) && raw.length <= 6){
-    msg.textContent = "Code postal invalide. Exemple : J3B ou J3B 1A1 — ou écris le nom d'une ville.";
-    msg.classList.add("show");
-    input.focus();
+    document.getElementById("placeHint").textContent =
+      "Code postal invalide. Exemple : J3B ou J3B 1A1 — ou écris le nom d'une ville.";
     return;
   }
-  document.getElementById("place").value = value;
   searchPlace(value);
 });
 
